@@ -1,8 +1,9 @@
-name: Build and deploy Maoqeae to Appwrite
+name: Build and deploy Maoqeae (Appwrite)
 
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     paths:
       - 'Maoqeae-Appwrite.zip'
       - '.github/workflows/deploy.yml'
@@ -17,23 +18,33 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check required secrets
-        shell: bash
-        run: |
-          test -n "${{ secrets.APPWRITE_API_KEY }}" || (echo 'Missing APPWRITE_API_KEY secret' && exit 1)
-          test -n "${{ secrets.ADMIN_PASSWORD }}" || (echo 'Missing ADMIN_PASSWORD secret' && exit 1)
-          test -f Maoqeae-Appwrite.zip || (echo 'Maoqeae-Appwrite.zip must be in the repository root' && exit 1)
-
-      - name: Unpack project
-        run: unzip -q Maoqeae-Appwrite.zip -d runtime
-
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: '22'
 
-      - name: Provision Appwrite resources and create frontend config
-        working-directory: runtime
+      - name: Check required secrets and archive
+        env:
+          APPWRITE_API_KEY: ${{ secrets.APPWRITE_API_KEY }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+        run: |
+          test -n "$APPWRITE_API_KEY" || { echo 'Missing APPWRITE_API_KEY secret'; exit 1; }
+          test -n "$ADMIN_PASSWORD" || { echo 'Missing ADMIN_PASSWORD secret'; exit 1; }
+          test -f Maoqeae-Appwrite.zip || { echo 'Upload Maoqeae-Appwrite.zip to the repository root'; exit 1; }
+
+      - name: Extract project package
+        run: unzip -oq Maoqeae-Appwrite.zip -d .
+
+      - name: Validate project files
+        run: |
+          test -f appwrite.config.json
+          test -f scripts/provision.mjs
+          test -f site/index.html
+          test -f site/app.js
+          node --check site/app.js
+          node --check scripts/provision.mjs
+
+      - name: Provision Appwrite resources
         env:
           APPWRITE_ENDPOINT: https://fra.cloud.appwrite.io/v1
           APPWRITE_PROJECT_ID: 6b0e07cc00039a70e7bf
@@ -41,18 +52,14 @@ jobs:
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
         run: node scripts/provision.mjs
 
-      - name: Validate project files
-        working-directory: runtime
-        run: npm run check
-
       - name: Install Appwrite CLI
         run: npm install --global appwrite-cli
 
-      - name: Deploy Appwrite Site
-        working-directory: runtime
+      - name: Configure Appwrite CLI
         env:
-          APPWRITE_KEY: ${{ secrets.APPWRITE_API_KEY }}
-        run: |
-          appwrite client --endpoint https://fra.cloud.appwrite.io/v1 --project-id 6b0e07cc00039a70e7bf --key "$APPWRITE_KEY"
-          appwrite push sites --all --force
-          
+          APPWRITE_API_KEY: ${{ secrets.APPWRITE_API_KEY }}
+        run: appwrite client --endpoint https://fra.cloud.appwrite.io/v1 --project-id 6b0e07cc00039a70e7bf --key "$APPWRITE_API_KEY"
+
+      - name: Deploy website to Appwrite Sites
+        run: appwrite push sites --all --force
+        
