@@ -1,0 +1,50 @@
+name: Build and deploy Maoqeae
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Maoqeae-Project.zip'
+      - '.github/workflows/build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Verify project archive
+        run: |
+          python - <<'PY'
+          import zipfile, py_compile, pathlib
+          archive = pathlib.Path("Maoqeae-Project.zip")
+          if not archive.exists():
+              raise SystemExit("Maoqeae-Project.zip is missing from repository root")
+          with zipfile.ZipFile(archive) as z:
+              names = set(z.namelist())
+              required = {"app.py", "requirements.txt"}
+              missing = required - names
+              if missing:
+                  raise SystemExit(f"Missing files in ZIP: {sorted(missing)}")
+              z.extractall("check_project")
+          py_compile.compile("check_project/app.py", doraise=True)
+          print("Project archive is valid.")
+          PY
+
+      - name: Trigger Render deployment
+        if: ${{ secrets.RENDER_DEPLOY_HOOK != '' }}
+        env:
+          RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: |
+          curl --fail --silent --show-error -X POST "$RENDER_DEPLOY_HOOK"
+          
